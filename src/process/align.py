@@ -55,7 +55,8 @@ class DataAligner:
             try:
                 p_time = self.parse_to_utc(post.get("timestamp_utc"))
             except Exception:
-                p_time = self.parse_to_utc(datetime.now(timezone.utc))
+                logger.debug("Skipping social record without a parseable publication time")
+                continue
 
             post_copy["parsed_utc"] = p_time
 
@@ -66,9 +67,9 @@ class DataAligner:
                     assigned_bar = b_time
                     break
 
-            # If post occurred after all historical bars, assign to the latest bar
+            # Future observations cannot be written back onto the last bar.
             if assigned_bar is None:
-                assigned_bar = bar_timestamps[-1]
+                continue
 
             post_copy["assigned_bar_utc"] = assigned_bar.isoformat()
             aligned_posts.append(post_copy)
@@ -90,7 +91,8 @@ class DataAligner:
             try:
                 a_time = self.parse_to_utc(article.get("published_date_utc"))
             except Exception:
-                a_time = self.parse_to_utc(datetime.now(timezone.utc))
+                logger.debug("Skipping news record without a parseable publication time")
+                continue
 
             art_copy["parsed_utc"] = a_time
 
@@ -101,7 +103,7 @@ class DataAligner:
                     break
 
             if assigned_bar is None:
-                assigned_bar = bar_timestamps[-1]
+                continue
 
             art_copy["assigned_bar_utc"] = assigned_bar.isoformat()
             aligned_news.append(art_copy)

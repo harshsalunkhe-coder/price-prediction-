@@ -3,7 +3,7 @@
 
 settings:
   lookback_days: 10
-  bar_interval: "1h" # 1-hour intraday resolution to provide ~55-65 bars per ticker
+  bar_interval: "1h" # realized bar count depends on each exchange calendar
   cache_dir: "data"
   output_dir: "outputs"
   risk_free_rate: 0.03
@@ -15,10 +15,20 @@ exchanges:
     timezone: "Asia/Hong_Kong" # UTC+8
     currency: "HKD"
     social_sources:
-      - name: "LIHKG / Futu Community"
-        type: "forum"
-      - name: "Telegram HK Finance"
-        type: "telegram"
+      - name: "LIHKG public forum search"
+        type: "lihkg"
+        homepage: "https://lihkg.com/"
+        actor_url: "https://apify.com/claude_code_reviewer/lihkg-scraper-en"
+        actor_id: "claude_code_reviewer/lihkg-scraper-en"
+        actor_env: "APIFY_LIHKG_ACTOR_ID"
+      - name: "AASTOCKS ticker news"
+        type: "aastocks_commentary"
+        homepage: "https://www.aastocks.com/tc/stocks/news/aafn/"
+        url_template: "https://www.aastocks.com/tc/stocks/analysis/stock-aafn/{code}/0/all/1"
+      - name: "ETNet ticker commentary"
+        type: "etnet_commentary"
+        homepage: "https://www.etnet.com.hk/"
+        url_template: "https://www.etnet.com.hk/www/tc/stocks/realtime/quote_commentary.php?code={code}"
     tickers:
       - symbol: "0700.HK"
         name: "Tencent Holdings"
@@ -53,8 +63,16 @@ exchanges:
     social_sources:
       - name: "Naver Finance Stock Discussion (종목토론실)"
         type: "naver_forum"
+        homepage_template: "https://stock.naver.com/domestic/stock/{code}/discussion"
+        api_url: "https://stock.naver.com/api/community/discussion/posts/by-item"
+        page_size: 50
       - name: "Telegram KR Trading"
         type: "telegram"
+        homepage: "https://t.me/s/FastStockNews"
+        actor_url: "https://apify.com/innolabs/telegram-scraper"
+        actor_id: "innolabs/telegram-scraper"
+        actor_env: "APIFY_TELEGRAM_ACTOR_ID"
+        channels: ["FastStockNews"]
     tickers:
       - symbol: "005930.KS"
         name: "Samsung Electronics"
@@ -86,5 +104,5 @@ exchanges:
 model:
   target: "forward_return" # r_{t+1} = ln(P_{t+1} / P_t)
   test_size_ratio: 0.25 # 25% out-of-sample walk-forward test
-  baseline_models: ["naive_persistence", "sma_5"]
-  eval_metrics: ["mae", "rmse", "directional_accuracy", "sharpe_ratio"]
+  baseline_models: ["zero_return", "majority_direction"]
+  eval_metrics: ["mae", "rmse", "directional_accuracy", "unannualized_sharpe_per_bar"]

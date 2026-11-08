@@ -1,7 +1,6 @@
-"""
-News Ingestion Module using Exa.com (Exa Neural/Semantic Search).
-Fetches recent financial news and extracts UTC timestamps, titles, summaries, and URLs.
-"""
+"""Fetch recent, source-linked financial news from the Exa Search API."""
+
+from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,21 +13,21 @@ logger = logging.getLogger(__name__)
 
 
 class ExaNewsCollector:
-    """Ingests high-relevance financial news via Exa.com API."""
+    """Ingests recent news without substituting generated article text."""
 
     def __init__(self, api_key: Optional[str] = None, cache_dir: str = "data/raw"):
         self.api_key = api_key or os.getenv("EXA_API_KEY")
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.client = None
-
+        self.last_status = "not_run"
         if self.api_key and not self.api_key.startswith("your_"):
             try:
                 from exa_py import Exa
+
                 self.client = Exa(api_key=self.api_key)
-                logger.info("Initialized Exa.com API client successfully.")
-            except Exception as e:
-                logger.warning(f"Could not initialize Exa client: {e}")
+            except Exception as exc:
+                logger.warning("Exa client could not be initialized: %s", exc)
 
     def fetch_news(
         self,
@@ -39,128 +38,73 @@ class ExaNewsCollector:
         max_results: int = 8,
         force_refresh: bool = False,
     ) -> List[Dict[str, Any]]:
-        """
-        Fetch news articles for a specific asset over the lookback window.
-        
-        Args:
-            ticker: Asset ticker (e.g., '0700.HK')
-            asset_name: Company name (e.g., 'Tencent Holdings')
-            keywords: List of search keywords
-            lookback_days: Number of days to search back
-            max_results: Number of articles to retrieve
-            force_refresh: Bypass cache
-            
-        Returns:
-            List of article dicts with fields: [article_id, title, url, published_date_utc, text, author]
-        """
-        cache_file = self.cache_dir / f"news_{ticker.replace('.', '_')}.json"
+        """Return Exa articles published in the requested UTC lookback window."""
+        if self.client is None:
+            self.last_status = "missing_credentials"
+            logger.warning("EXA_API_KEY is missing; news collection skipped for %s", ticker)
+            return []
 
-        if not force_refresh and cache_file.exists():
-            try:
-                with open(cache_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                logger.info(f"Loaded {len(data)} cached news articles for {ticker}")
-                return data
-            except Exception as e:
-                logger.warning(f"Failed to read cache for {ticker}: {e}")
-
-        # If Exa client is available, call the real API
-        if self.client:
-            try:
-                logger.info(f"Searching Exa.com for '{asset_name} {ticker}' news...")
-                start_date = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).isoformat()
-                query = f"{asset_name} ({ticker}) stock financial earnings revenue market news"
-
-                response = self.client.search_and_contents(
-                    query=query,
-                    start_published_date=start_date,
-                    num_results=max_results,
-                    text={"max_characters": 1500},
-                    highlights=True,
-                    use_autoprompt=True,
-                )
-
-                articles = []
-                for idx, result in enumerate(response.results):
-                    pub_date = result.published_date or datetime.now(timezone.utc).isoformat()
-                    # Ensure UTC format
-                    try:
-                        dt = datetime.fromisoformat(pub_date.replace("Z", "+00:00"))
-                        if dt.tzinfo is None:
-                            dt = dt.replace(tzinfo=timezone.utc)
-                        pub_utc = dt.astimezone(timezone.utc).isoformat()
-                    except Exception:
-                        pub_utc = datetime.now(timezone.utc).isoformat()
-
-                    articles.append({
-                        "article_id": f"exa_{ticker}_{idx}_{getattr(result, 'id', idx)}",
-                        "ticker": ticker,
-                        "title": result.title or f"{asset_name} Market Update",
-                        "url": result.url,
-                        "published_date_utc": pub_utc,
-                        "text": result.text or (result.highlights[0] if getattr(result, "highlights", None) else ""),
-                        "author": getattr(result, "author", "Financial Reporter") or "Financial Reporter",
-                        "source": "Exa.com",
-                    })
-
-                if articles:
-                    with open(cache_file, "w", encoding="utf-8") as f:
-                        json.dump(articles, f, indent=2, ensure_ascii=False)
-                    logger.info(f"Retrieved and cached {len(articles)} Exa news articles for {ticker}")
-                    return articles
-
-            except Exception as e:
-                logger.warning(f"Exa search failed for {ticker}: {e}. Falling back to curated financial news feed.")
-
-        # Curated fallback news generator for reproducible offline evaluation
-        articles = self._generate_fallback_news(ticker, asset_name, lookback_days)
-        with open(cache_file, "w", encoding="utf-8") as f:
-            json.dump(articles, f, indent=2, ensure_ascii=False)
-        return articles
-
-    def _generate_fallback_news(
-        self, ticker: str, asset_name: str, lookback_days: int
-    ) -> List[Dict[str, Any]]:
-        """Generates realistic market news items aligned over the lookback window."""
         now = datetime.now(timezone.utc)
-        news_templates = [
-            (
-                2,
-                f"{asset_name} Reports Quarterly Revenue Growth Amid Tech Sector Momentum",
-                f"{asset_name} delivered a solid quarterly performance, driven by resilience in enterprise services and expanding cloud adoption. Operating margin showed stability despite macroeconomic headwinds across Asian equity markets.",
-                "Bloomberg Asia",
-            ),
-            (
-                4,
-                f"Analyst Consensus Upgrades {asset_name} Target Price Following Strategic Pivot",
-                f"Leading equity research desks revised their 12-month valuation multiple higher for {asset_name}, citing accelerating capital efficiency, disciplined cost controls, and international diversification.",
-                "Reuters Financial",
-            ),
-            (
-                6,
-                f"Regulatory & Sector Review: How {asset_name} Navigates Competitive Pressures",
-                f"Market participants are evaluating recent cross-border supply chain policies and monetary liquidity measures affecting {asset_name}'s market share and volume turnover.",
-                "Nikkei Asia / Caixin",
-            ),
-            (
-                8,
-                f"Institutional Inflows Surge in {asset_name} Ahead of Key Industry Summit",
-                f"Hedge funds and sovereign wealth allocations toward {ticker} saw an uptick in net order flow over recent trading sessions, signaling renewed institutional interest in large-cap Asian bellwethers.",
-                "South China Morning Post / Korea Herald",
-            ),
-        ]
+        cutoff = now - timedelta(days=lookback_days)
+        query_terms = " ".join(keywords[:4])
+        query = f'"{ticker}" {asset_name} {query_terms} stock financial news'
+        cache_file = self.cache_dir / f"news_live_v1_{ticker.replace('.', '_')}.json"
 
-        articles = []
-        for days_ago, title, text, author in news_templates:
-            pub_date = (now - timedelta(days=days_ago, hours=3)).isoformat()
+        try:
+            response = self.client.search(
+                query=query,
+                category="news",
+                start_published_date=cutoff.date().isoformat(),
+                num_results=max_results,
+                contents={"text": {"max_characters": 1500}, "highlights": True},
+            )
+        except Exception as exc:
+            self.last_status = "failed"
+            error_message = str(exc)
+            if self.api_key:
+                error_message = error_message.replace(self.api_key, "[redacted]")
+            logger.warning("Exa search failed for %s: %s", ticker, error_message[:500])
+            return []
+
+        articles: List[Dict[str, Any]] = []
+        for idx, result in enumerate(getattr(response, "results", []) or []):
+            raw_date = getattr(result, "published_date", None)
+            if not raw_date:
+                # Exa publish dates are best-effort. Undated items cannot be
+                # safely assigned to a historical bar, so they are excluded.
+                continue
+            try:
+                published = datetime.fromisoformat(str(raw_date).replace("Z", "+00:00"))
+                if published.tzinfo is None:
+                    published = published.replace(tzinfo=timezone.utc)
+                published = published.astimezone(timezone.utc)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not cutoff <= published <= now:
+                continue
+
+            highlights = getattr(result, "highlights", None) or []
+            text = getattr(result, "text", None) or (highlights[0] if highlights else "")
             articles.append({
-                "article_id": f"syn_news_{ticker}_{days_ago}",
+                "article_id": str(getattr(result, "id", None) or f"exa_{ticker}_{idx}"),
                 "ticker": ticker,
-                "title": title,
-                "url": f"https://finance.yahoo.com/quote/{ticker}/news",
-                "published_date_utc": pub_date,
+                "title": getattr(result, "title", None) or "",
+                "url": getattr(result, "url", None) or "",
+                "published_date_utc": published.isoformat(),
                 "text": text,
-                "author": author,
-                "source": "Exa.com Neural News Index",
+                "author": getattr(result, "author", None) or "",
+                "source": "Exa.com",
             })
+
+        self.last_status = "available" if articles else "empty_window"
+
+        try:
+            cache_file.write_text(
+                json.dumps({"fetched_at_utc": now.isoformat(), "items": articles}, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            logger.warning("Could not cache live Exa results for %s: %s", ticker, exc)
+
+        logger.info("Collected %d dated Exa news items for %s", len(articles), ticker)
         return articles

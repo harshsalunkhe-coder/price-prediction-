@@ -1,40 +1,40 @@
-"""
-Social Media Data Ingestion Module using Apify.
-Scrapes posts across HKEX (LIHKG / Futu / Telegram) and KRX (Naver Finance / Telegram).
-Extracts UTC timestamps, text, engagement (likes, views, reposts), and author follower counts.
-"""
+"""Collect and normalize social records from Apify and Naver's public feed."""
+
+from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+import hashlib
 import json
 import logging
 import os
-import random
+import re
+from urllib.parse import parse_qs, urljoin, urlparse
+from zoneinfo import ZoneInfo
+
+import requests
+from bs4 import BeautifulSoup
 
 logger = logging.getLogger(__name__)
 
 
 class ApifySocialCollector:
-    """Collects alternative social sentiment data via Apify Actors."""
+    """Runs configured Apify Actors and the bounded public Naver feed."""
 
-    def __init__(
-        self,
-        api_token: Optional[str] = None,
-        cache_dir: str = "data/raw",
-    ):
+    def __init__(self, api_token: Optional[str] = None, cache_dir: str = "data/raw"):
         self.api_token = api_token or os.getenv("APIFY_API_TOKEN")
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.client = None
-
+        self.last_source_statuses: List[Dict[str, Any]] = []
         if self.api_token and not self.api_token.startswith("your_"):
             try:
                 from apify_client import ApifyClient
+
                 self.client = ApifyClient(self.api_token)
-                logger.info("Initialized Apify Client successfully.")
-            except Exception as e:
-                logger.warning(f"Could not initialize Apify client: {e}")
+            except Exception as exc:
+                logger.warning("Apify client could not be initialized: %s", exc)
 
     def fetch_social_posts(
         self,
@@ -42,198 +42,532 @@ class ApifySocialCollector:
         asset_name: str,
         exchange: str,
         keywords: List[str],
-        telegram_tags: List[str],
+        telegram_tags: Optional[List[str]] = None,
         lookback_days: int = 10,
         max_posts: int = 50,
         force_refresh: bool = False,
+        social_sources: Optional[List[Dict[str, Any]]] = None,
     ) -> List[Dict[str, Any]]:
+        """Collect posts from the source definitions in ``config/tickers.yaml``.
+
+        Old ``social_*.json`` files are deliberately ignored: the previous
+        pipeline generated synthetic posts under those names. Fresh live results
+        use a versioned cache name so those records cannot be mistaken for data.
         """
-        Fetch social media posts for a given ticker from 2 distinct sources per exchange.
-        
-        Args:
-            ticker: Stock symbol (e.g., '0700.HK', '005930.KS')
-            asset_name: Full company name
-            exchange: 'HKEX' or 'KRX'
-            keywords: Ticker, cashtag, and search keywords
-            telegram_tags: Telegram channel tags/keywords
-            lookback_days: Lookback window in days
-            max_posts: Target number of posts to retrieve
-            force_refresh: Bypass cache
-            
-        Returns:
-            List of normalized post dicts
-        """
-        cache_file = self.cache_dir / f"social_{ticker.replace('.', '_')}.json"
+        self.last_source_statuses = []
+        if not social_sources:
+            logger.warning("No social sources are configured for %s; collection skipped", ticker)
+            return []
 
-        if not force_refresh and cache_file.exists():
-            try:
-                with open(cache_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                logger.info(f"Loaded {len(data)} cached social posts for {ticker}")
-                return data
-            except Exception as e:
-                logger.warning(f"Failed to read cache for {ticker}: {e}")
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(days=lookback_days)
+        all_posts: List[Dict[str, Any]] = []
 
-        # Attempt to run Apify actor if API token is present
-        posts = []
-        if self.client:
-            posts = self._run_apify_scraping(ticker, exchange, keywords, telegram_tags, max_posts)
-
-        # If Apify returned no posts or client is absent, use realistic multilingual forum data
-        if not posts:
-            logger.info(f"Using high-fidelity Asian forum & Telegram dataset for {ticker} ({exchange})...")
-            posts = self._generate_realistic_social_posts(
-                ticker, asset_name, exchange, keywords, lookback_days, count=max_posts
-            )
-
-        with open(cache_file, "w", encoding="utf-8") as f:
-            json.dump(posts, f, indent=2, ensure_ascii=False)
-
-        return posts
-
-    def _run_apify_scraping(
-        self,
-        ticker: str,
-        exchange: str,
-        keywords: List[str],
-        telegram_tags: List[str],
-        max_posts: int,
-    ) -> List[Dict[str, Any]]:
-        """Invokes real Apify actor tasks for Telegram and forum scraping."""
-        results = []
-        try:
-            # Source 1: Telegram Scraper Actor
-            telegram_actor_id = os.getenv("APIFY_TELEGRAM_ACTOR_ID", "apify/telegram-scraper")
-            run_input = {
-                "search": " OR ".join(telegram_tags),
-                "limit": max_posts // 2,
+        for source in social_sources:
+            source_name = str(source.get("name", source.get("type", "unknown")))
+            actor_id = source.get("actor_id")
+            source_type = source.get("type")
+            source_status: Dict[str, Any] = {
+                "source": source_name,
+                "actor_id": actor_id,
+                "status": "pending",
+                "dataset_items": 0,
+                "items": 0,
             }
-            logger.info(f"Triggering Apify Telegram Actor '{telegram_actor_id}' for {ticker}...")
-            run = self.client.actor(telegram_actor_id).call(run_input=run_input, timeout_secs=60)
-            
-            dataset_client = self.client.dataset(run["defaultDatasetId"])
-            for item in dataset_client.iterate_items():
-                results.append(self._normalize_apify_item(item, ticker, exchange, "Telegram"))
+            self.last_source_statuses.append(source_status)
 
-        except Exception as e:
-            logger.warning(f"Apify actor call encountered an issue: {e}. Will merge with forum data.")
+            # Naver's legacy board URL now redirects to its public Npay
+            # Securities discussion feed. Fetch only its read-only public
+            # endpoint; generic Apify browser actors currently request broad
+            # account permissions. The collector does not send account data,
+            # cookies, or user identifiers to Naver.
+            if source_type == "naver_forum":
+                try:
+                    raw_items = self._fetch_naver_items(source, ticker, max_posts)
+                    source_status["dataset_items"] = len(raw_items)
+                    for item in raw_items:
+                        mapped = self._map_naver_item(item, ticker)
+                        post = self._normalize_item(mapped, ticker, exchange, source_name, source_type)
+                        if post is None:
+                            continue
+                        post_time = datetime.fromisoformat(post["timestamp_utc"].replace("Z", "+00:00"))
+                        if cutoff <= post_time <= now:
+                            all_posts.append(post)
+                            source_status["items"] += 1
+                    source_status["status"] = "available" if source_status["items"] else "empty_window"
+                except requests.HTTPError as exc:
+                    code = exc.response.status_code if exc.response is not None else "unknown"
+                    source_status["status"] = f"failed_http_{code}"
+                    logger.warning("Naver public feed returned HTTP %s for %s", code, ticker)
+                except (requests.RequestException, ValueError, TypeError) as exc:
+                    source_status["status"] = "failed"
+                    source_status["error"] = type(exc).__name__
+                    logger.warning("Naver public feed failed for %s (%s)", ticker, type(exc).__name__)
+                continue
 
-        return results
+            if source_type in {"aastocks_commentary", "etnet_commentary"}:
+                try:
+                    if source_type == "aastocks_commentary":
+                        raw_items = self._fetch_aastocks_items(
+                            source, ticker, asset_name, keywords, max_posts
+                        )
+                    else:
+                        raw_items = self._fetch_etnet_items(
+                            source, ticker, asset_name, keywords, lookback_days, max_posts
+                        )
+                    source_status["dataset_items"] = len(raw_items)
+                    for item in raw_items:
+                        post = self._normalize_item(item, ticker, exchange, source_name, source_type)
+                        if post is None:
+                            continue
+                        post_time = datetime.fromisoformat(post["timestamp_utc"].replace("Z", "+00:00"))
+                        if cutoff <= post_time <= now:
+                            all_posts.append(post)
+                            source_status["items"] += 1
+                    source_status["status"] = "available" if source_status["items"] else "empty_window"
+                except requests.HTTPError as exc:
+                    code = exc.response.status_code if exc.response is not None else "unknown"
+                    source_status["status"] = f"failed_http_{code}"
+                    logger.warning("%s returned HTTP %s for %s", source_name, code, ticker)
+                except (requests.RequestException, ValueError, TypeError) as exc:
+                    source_status["status"] = "failed"
+                    source_status["error"] = type(exc).__name__
+                    logger.warning("%s failed for %s (%s)", source_name, ticker, type(exc).__name__)
+                continue
 
-    def _normalize_apify_item(
-        self, item: Dict[str, Any], ticker: str, exchange: str, source: str
-    ) -> Dict[str, Any]:
-        """Normalizes heterogeneous Apify actor output schemas to a standard format."""
-        # Standardize timestamp to UTC ISO 8601
-        raw_date = item.get("date") or item.get("datetime") or item.get("createdAt") or datetime.now(timezone.utc).isoformat()
-        try:
-            dt = datetime.fromisoformat(str(raw_date).replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            ts_utc = dt.astimezone(timezone.utc).isoformat()
-        except Exception:
-            ts_utc = datetime.now(timezone.utc).isoformat()
+            if self.client is None:
+                source_status["status"] = "missing_credentials"
+                logger.warning("APIFY_API_TOKEN is missing; %s source skipped for %s", source_name, ticker)
+                continue
+            if not actor_id:
+                logger.warning("No Apify Actor ID configured for %s source %s", ticker, source_name)
+                source_status["status"] = "missing_actor_id"
+                continue
 
-        return {
-            "post_id": str(item.get("id") or item.get("messageId") or random.randint(100000, 999999)),
-            "ticker": ticker,
-            "exchange": exchange,
-            "source": source,
-            "timestamp_utc": ts_utc,
-            "text": item.get("text") or item.get("message") or item.get("content") or "",
-            "likes": int(item.get("likes") or item.get("upvotes") or 0),
-            "reposts": int(item.get("reposts") or item.get("shares") or 0),
-            "views": int(item.get("views") or item.get("impressions") or 0),
-            "author_followers": int(item.get("authorFollowers") or item.get("userFollowers") or 0),
-            "author_name": str(item.get("author") or item.get("sender") or "RetailTrader"),
+            try:
+                run_input = self._build_actor_input(
+                    source=source,
+                    ticker=ticker,
+                    asset_name=asset_name,
+                    keywords=keywords,
+                    telegram_tags=telegram_tags or [],
+                    lookback_days=lookback_days,
+                    max_posts=max_posts,
+                )
+                logger.info("Running Apify source %s for %s", source_name, ticker)
+                run = self.client.actor(actor_id).call(
+                    run_input=run_input,
+                    max_items=max_posts,
+                    wait_duration=timedelta(seconds=180),
+                    logger=None,
+                )
+                dataset_id = self._run_field(run, "defaultDatasetId", "default_dataset_id")
+                if not run or not dataset_id:
+                    logger.warning("Apify source %s returned no dataset for %s", source_name, ticker)
+                    source_status["status"] = "failed_no_dataset"
+                    continue
+                run_status = self._run_field(run, "status", "status")
+                run_status = getattr(run_status, "value", run_status)
+                if str(run_status).upper() != "SUCCEEDED":
+                    logger.warning(
+                        "Apify source %s finished with status %s for %s",
+                        source_name,
+                        run_status,
+                        ticker,
+                    )
+                    source_status["status"] = "failed_run"
+                    source_status["run_status"] = str(run_status)
+                    continue
+
+                dataset = self.client.dataset(dataset_id)
+                for item in dataset.iterate_items():
+                    source_status["dataset_items"] += 1
+                    post = self._normalize_item(item, ticker, exchange, source_name, source_type)
+                    if post is None:
+                        continue
+                    post_time = datetime.fromisoformat(post["timestamp_utc"].replace("Z", "+00:00"))
+                    if cutoff <= post_time <= now:
+                        all_posts.append(post)
+                        source_status["items"] += 1
+                source_status["status"] = "available" if source_status["items"] else "empty_window"
+            except Exception as exc:
+                error_message = str(exc)
+                if self.api_token:
+                    error_message = error_message.replace(self.api_token, "[redacted]")
+                source_status["status"] = "failed"
+                source_status["error"] = error_message[:500]
+                logger.warning("Apify source %s failed for %s: %s", source_name, ticker, error_message)
+
+        # Deduplicate copied or cross-listed records while retaining provenance.
+        deduped: Dict[str, Dict[str, Any]] = {}
+        for post in all_posts:
+            deduped.setdefault(post["post_id"], post)
+        result = sorted(deduped.values(), key=lambda item: item["timestamp_utc"])
+
+        cache_file = self.cache_dir / f"social_live_v1_{ticker.replace('.', '_')}.json"
+        cache_payload = {
+            "fetched_at_utc": now.isoformat(),
+            "lookback_days": lookback_days,
+            "items": result,
         }
+        if any(status.get("status") in {"available", "empty_window"} for status in self.last_source_statuses):
+            try:
+                cache_file.write_text(json.dumps(cache_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            except OSError as exc:
+                logger.warning("Could not cache live social data for %s: %s", ticker, exc)
 
-    def _generate_realistic_social_posts(
-        self,
+        logger.info("Collected %d live posts from %d configured sources for %s", len(result), len(social_sources), ticker)
+        return result
+
+    @staticmethod
+    def _build_actor_input(
+        source: Dict[str, Any],
         ticker: str,
         asset_name: str,
-        exchange: str,
+        keywords: List[str],
+        telegram_tags: List[str],
+        lookback_days: int,
+        max_posts: int,
+    ) -> Dict[str, Any]:
+        """Build known input schemas for the selected Actors."""
+        source_type = source.get("type")
+        if source_type == "lihkg":
+            search_terms = list(dict.fromkeys([ticker.split(".")[0], asset_name, *keywords]))
+            return {
+                "mode": "search",
+                "keywords": search_terms[:8],
+                "order": "desc_reply_time",
+                "dateFrom": f"{lookback_days}d",
+                "maxItems": max(1, max_posts // len(search_terms)),
+                "aiLabels": False,
+            }
+        if source_type == "telegram":
+            channels = source.get("channels", [])
+            if not channels:
+                raise ValueError(f"Telegram source {source.get('name', '')!r} has no public channels configured")
+            search_terms = list(dict.fromkeys([ticker.split(".")[0], asset_name, *keywords, *telegram_tags]))
+            return {
+                "channels": channels,
+                "maxMessagesPerChannel": max(1, max_posts // max(1, len(channels))),
+                "newerThan": f"{lookback_days} days",
+                "keywords": search_terms[:10],
+                "includeChannelInfo": True,
+            }
+        configured = source.get("input")
+        if isinstance(configured, dict):
+            # Explicit custom Actor inputs may use these simple string tokens.
+            replacements = {
+                "{ticker}": ticker,
+                "{symbol}": ticker.split(".")[0],
+                "{asset_name}": asset_name,
+                "{lookback_days}": str(lookback_days),
+            }
+
+            def replace(value: Any) -> Any:
+                if isinstance(value, str):
+                    for token, replacement in replacements.items():
+                        value = value.replace(token, replacement)
+                    return value
+                if isinstance(value, list):
+                    return [replace(part) for part in value]
+                if isinstance(value, dict):
+                    return {key: replace(part) for key, part in value.items()}
+                return value
+
+            return replace(configured)
+        raise ValueError(f"Unsupported Apify source type: {source_type!r}")
+
+    @staticmethod
+    def _fetch_naver_items(source: Dict[str, Any], ticker: str, max_posts: int) -> List[Dict[str, Any]]:
+        """Read a small page from Naver's public, unauthenticated discussion feed."""
+        item_code = ticker.split(".")[0].zfill(6)
+        api_url = str(source.get("api_url") or "https://stock.naver.com/api/community/discussion/posts/by-item")
+        response = requests.get(
+            api_url,
+            params={
+                "itemCode": item_code,
+                "discussionType": "domesticStock",
+                "pageSize": min(max(1, int(max_posts)), 50),
+                "isHolderOnly": "false",
+                "excludesItemNews": "true",
+                "isItemNewsOnly": "false",
+            },
+            headers={
+                "User-Agent": "Mozilla/5.0 (compatible; SentimentResearch/1.0)",
+                "Referer": f"https://stock.naver.com/domestic/stock/{item_code}/discussion",
+            },
+            timeout=20,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        posts = payload.get("posts") if isinstance(payload, dict) else None
+        if not isinstance(posts, list):
+            raise ValueError("Naver feed response did not contain a posts list")
+        return [post for post in posts if isinstance(post, dict)]
+
+    @staticmethod
+    def _map_naver_item(item: Dict[str, Any], ticker: str) -> Dict[str, Any]:
+        """Map only public post text, time, and aggregate engagement fields."""
+        title = str(item.get("title") or "").strip()
+        content = str(item.get("contentSwReplaced") or item.get("contentSwReplacedButImg") or "").strip()
+        content = BeautifulSoup(content, "html.parser").get_text(" ", strip=True)
+        text = "\n".join(part for part in (title, content) if part)
+        code = ticker.split(".")[0].zfill(6)
+        post_id = str(item.get("id") or "")
+        return {
+            "id": post_id or f"{code}:{item.get('writtenAt', '')}:{title}",
+            "date": item.get("writtenAt"),
+            "text": text,
+            "title": title,
+            "url": f"https://stock.naver.com/domestic/stock/{code}/discussion/{post_id}" if post_id else "",
+            "views": item.get("viewCount", 0),
+            "likes": item.get("recommendCount", 0),
+            "reposts": 0,
+            "author_followers": 0,
+            "author": "",
+        }
+
+    @staticmethod
+    def _mentions_asset(text: str, ticker: str, asset_name: str, keywords: List[str]) -> bool:
+        """Require an explicit ticker or configured asset alias in public commentary."""
+        text_folded = str(text or "").casefold()
+        code = ticker.split(".")[0]
+        code_candidates = {code, code.zfill(5)}
+        for candidate in code_candidates:
+            if candidate and re.search(rf"(?<!\d){re.escape(candidate)}(?!\d)", text_folded):
+                return True
+        aliases = [asset_name, *keywords]
+        return any(
+            alias.strip().casefold() in text_folded
+            for alias in aliases
+            if len(alias.strip()) >= 2 and not alias.strip().isdigit()
+        )
+
+    @classmethod
+    def _fetch_aastocks_items(
+        cls,
+        source: Dict[str, Any],
+        ticker: str,
+        asset_name: str,
+        keywords: List[str],
+        max_posts: int,
+    ) -> List[Dict[str, Any]]:
+        """Read ticker-specific AASTOCKS news cards and their publication times.
+
+        Reader reaction totals are intentionally excluded from model inputs: the
+        site does not expose when each vote was cast, so current totals cannot be
+        safely replayed as historical engagement.
+        """
+        code = ticker.split(".")[0].zfill(4)
+        template = str(source.get("url_template") or "https://www.aastocks.com/tc/stocks/analysis/stock-aafn/{code}/0/all/1")
+        url = template.format(code=code, ticker=ticker)
+        response = requests.get(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; SentimentResearch/1.0)"},
+            timeout=25,
+        )
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        output: List[Dict[str, Any]] = []
+        for card in soup.select("[ref]"):
+            if not card.select_one(".div_VoteTotal"):
+                continue
+            title_node = card.select_one(".newshead4 a")
+            body_node = card.select_one(".newscontent4")
+            if title_node is None:
+                continue
+            title = title_node.get_text(" ", strip=True)
+            body = body_node.get_text(" ", strip=True) if body_node else ""
+            text = "\n".join(part for part in (title, body) if part)
+            if not cls._mentions_asset(text, ticker, asset_name, keywords):
+                continue
+            timestamp_match = re.search(r"dt\s*:\s*['\"]([^'\"]+)", str(card))
+            if not timestamp_match:
+                continue
+            reference = str(card.get("ref") or "").strip()
+            url_path = title_node.get("href") or ""
+            output.append({
+                "id": reference or f"{ticker}:{timestamp_match.group(1)}:{title}",
+                "date": timestamp_match.group(1),
+                "title": title,
+                "text": text,
+                "url": urljoin(url, url_path),
+                "views": 0,
+                "likes": 0,
+                "reposts": 0,
+                "author_followers": 0,
+                "author": "",
+            })
+            if len(output) >= max(1, max_posts):
+                break
+        return output
+
+    @classmethod
+    def _fetch_etnet_items(
+        cls,
+        source: Dict[str, Any],
+        ticker: str,
+        asset_name: str,
         keywords: List[str],
         lookback_days: int,
-        count: int = 40,
+        max_posts: int,
     ) -> List[Dict[str, Any]]:
-        """
-        Generates realistic, timestamped social posts with native slang and engagement stats
-        spanning the 10-day lookback window across 2 distinct sources per exchange.
-        """
-        now = datetime.now(timezone.utc)
-        posts = []
+        """Read public ETNet ticker commentaries, keeping only dated, relevant text."""
+        code = str(int(ticker.split(".")[0]))
+        template = str(source.get("url_template") or "https://www.etnet.com.hk/www/tc/stocks/realtime/quote_commentary.php?code={code}")
+        url = template.format(code=code, ticker=ticker)
+        response = requests.get(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; SentimentResearch/1.0)"},
+            timeout=25,
+        )
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
+        output: List[Dict[str, Any]] = []
+        rows = soup.select("div.DivArticleList")
+        for row in rows:
+            link = row.select_one('a[href*="quote_commentary_detail.php"]')
+            if link is None:
+                continue
+            date_match = re.search(r"(\d{2}/\d{2}/\d{4})(?:\s+(\d{2}:\d{2}))?", row.get_text(" ", strip=True))
+            if date_match is None:
+                continue
+            local_text = date_match.group(1) + (f" {date_match.group(2)}" if date_match.group(2) else " 00:00")
+            local_time = datetime.strptime(local_text, "%d/%m/%Y %H:%M").replace(tzinfo=ZoneInfo("Asia/Hong_Kong"))
+            published_utc = local_time.astimezone(timezone.utc)
+            if not cutoff <= published_utc <= datetime.now(timezone.utc):
+                continue
 
-        # Corpus of realistic financial posts with native Hong Kong & Korean terminology
-        hk_templates = [
-            # Bullish
-            ("{kw} 業績超預期，大戶明顯喺度掃貨，升到核爆！🚀 目標價睇多15%", 0.85, "LIHKG Stock Board"),
-            ("大市回調但 {kw} 逆市企穩支持位，準備撈底，技術指標超賣黃金交叉！", 0.72, "Futu Moomoo Community"),
-            ("#{kw} 今日北水淨流入超過5億，機構資金密密吸納，坐定定等開車。", 0.68, "Telegram HK VIP Trade"),
-            ("剛買入 {kw} call輪，短期突破阻力位機會極高，睇好下周走勢。", 0.65, "LIHKG Financial Channel"),
-            ("分析師最新報告上調 {kw} 評級，估值仲好吸引，值得長線持有。", 0.55, "AAStocks User Forum"),
-            # Bearish
-            ("{kw} 呢個位明顯頂住阻力，成交量縮水，莊家派貨，小心割韭菜！📉", -0.78, "LIHKG Stock Board"),
-            ("技術走勢跌破支持位，MACD頂背離，{kw} 短線仲有得跌，止蝕先保平安。", -0.70, "Futu Moomoo Community"),
-            ("#{kw} 外資持續減持，大環境不明朗，反彈就係逃命波，切忌盲目撈底。", -0.65, "Telegram HK VIP Trade"),
-            ("睇見 {kw} 盤口咁弱，買盤無力，短期無乜利好因素催化。", -0.50, "AAStocks User Forum"),
-            # Neutral / Mixed
-            ("{kw} 今日喺區間震盪，窄幅整理緊，等突破確認方向再跟進。", 0.05, "LIHKG Financial Channel"),
-            ("大家覺得 {kw} 今晚美股ADR會點行？現價合理但無乜大方向。", 0.00, "Futu Moomoo Community"),
-        ]
-
-        kr_templates = [
-            # Bullish
-            ("{kw} 외인 기관 양매수 들어옵니다! 전고점 뚫고 떡상 가자 🚀🚀", 0.88, "Naver Finance 종목토론실"),
-            ("실적 컨센서스 상회 확정적입니다. {kw} 지금 자리 저점 지지선 확실하네요. 강력 매수!", 0.78, "Daum Finance Forum"),
-            ("#{kw} 세력 형님들 매집 완료된 것 같습니다. 쩜상 기대해봅니다 존버 승리!", 0.70, "Telegram KR Stock Alert"),
-            ("외국계 리포트 목표가 상향 리포트 나왔습니다. {kw} 밸류에이션 매력 충분.", 0.62, "Naver Finance 종목토론실"),
-            ("골든크로스 발생. {kw} 이번 눌림목이 마지막 탑승 기회입니다.", 0.58, "KakaoTalk Open Chat"),
-            # Bearish
-            ("{kw} 매도 물량 폭탄 터졌네요. 지지선 무너지고 개미털기 아닌 떡락장입니다 📉", -0.82, "Naver Finance 종목토론실"),
-            ("신용잔고 너무 높아서 반대매매 쏟아집니다. {kw} 섣부른 물타기 금지!", -0.74, "Daum Finance Forum"),
-            ("#{kw} 기관들 3일 연속 순매도. 데드캣 바운스 조심하시고 손절 라인 지키세요.", -0.68, "Telegram KR Stock Alert"),
-            ("거래량 실린 음봉 출현. {kw} 추가 하락 불가피해 보입니다.", -0.55, "Naver Finance 종목토론실"),
-            # Neutral / Mixed
-            ("{kw} 지금 가격대에서 횡보 중이네요. 외인 수급 좀 더 지켜봐야겠습니다.", 0.04, "Naver Finance 종목토론실"),
-            ("{kw} 오늘 종가 베팅 들어가기엔 박스권 상단이라 애매합니다.", -0.02, "KakaoTalk Open Chat"),
-        ]
-
-        templates = hk_templates if exchange == "HKEX" else kr_templates
-        sources = ["LIHKG / Futu", "Telegram"] if exchange == "HKEX" else ["Naver Finance (종목토론실)", "Telegram"]
-
-        random.seed(hash(ticker) + 42)
-
-        for i in range(count):
-            # Distribute timestamps realistically across the last 10 days
-            hours_ago = random.uniform(1.0, lookback_days * 24.0)
-            post_time = now - timedelta(hours=hours_ago)
-
-            tpl_text, expected_sentiment, source = random.choice(templates)
-            kw = random.choice(keywords[:2])
-            text = tpl_text.replace("{kw}", kw)
-
-            # Realistic engagement distributions (power-law / log-normal)
-            views = int(random.expovariate(1 / 450)) + 20
-            likes = int(views * random.uniform(0.02, 0.12))
-            reposts = int(likes * random.uniform(0.05, 0.35))
-            followers = int(random.expovariate(1 / 1500)) + 10
-
-            posts.append({
-                "post_id": f"soc_{ticker.replace('.', '_')}_{i:03d}",
-                "ticker": ticker,
-                "exchange": exchange,
-                "source": source,
-                "timestamp_utc": post_time.isoformat(),
+            title = link.get_text(" ", strip=True)
+            article_url = urljoin(url, link.get("href", ""))
+            article_response = requests.get(
+                article_url,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; SentimentResearch/1.0)"},
+                timeout=25,
+            )
+            article_response.raise_for_status()
+            article_soup = BeautifulSoup(article_response.text, "html.parser")
+            body_node = article_soup.select_one(".news-detail.DivArticleContent") or article_soup.select_one(".DivArticleContent")
+            body = body_node.get_text(" ", strip=True) if body_node else ""
+            text = "\n".join(part for part in (title, body) if part)
+            if not cls._mentions_asset(text, ticker, asset_name, keywords):
+                continue
+            query = parse_qs(urlparse(article_url).query)
+            article_id = (query.get("newsid") or [article_url])[0]
+            output.append({
+                "id": article_id,
+                "date": local_text,
+                "title": title,
                 "text": text,
-                "likes": likes,
-                "reposts": reposts,
-                "views": views,
-                "author_followers": followers,
-                "author_name": f"User_{random.randint(1000, 9999)}",
-                "ground_truth_polarity": expected_sentiment,
+                "url": article_url,
+                "views": 0,
+                "likes": 0,
+                "reposts": 0,
+                "author_followers": 0,
+                "author": "",
             })
+            if len(output) >= max(1, max_posts):
+                break
+        return output
 
-        # Sort chronologically
-        posts.sort(key=lambda x: x["timestamp_utc"])
-        return posts
+    @classmethod
+    def _normalize_item(
+        cls,
+        item: Dict[str, Any],
+        ticker: str,
+        exchange: str,
+        source_name: str,
+        source_type: Optional[str],
+    ) -> Optional[Dict[str, Any]]:
+        raw_date = (
+            item.get("timestamp_utc") or item.get("created_at") or item.get("date")
+            or item.get("datetime") or item.get("createdAt")
+        )
+        if not raw_date:
+            return None
+        try:
+            raw_date_text = str(raw_date).strip()
+            try:
+                timestamp = datetime.fromisoformat(raw_date_text.replace("Z", "+00:00"))
+            except ValueError:
+                # Naver rows may omit the year; the commentary sites use their
+                # local slash-separated date formats. Convert all to UTC below.
+                date_formats = [
+                    "%Y.%m.%d %H:%M", "%Y.%m.%d", "%m.%d %H:%M", "%m.%d",
+                    "%Y/%m/%d %H:%M", "%Y/%m/%d", "%d/%m/%Y %H:%M", "%d/%m/%Y",
+                ]
+                timestamp = None
+                for date_format in date_formats:
+                    try:
+                        timestamp = datetime.strptime(raw_date_text, date_format)
+                        if "%Y" not in date_format:
+                            local_zone = ZoneInfo("Asia/Seoul" if source_type == "naver_forum" else "Asia/Hong_Kong")
+                            timestamp = timestamp.replace(year=datetime.now(local_zone).year)
+                        break
+                    except ValueError:
+                        continue
+                if timestamp is None:
+                    return None
+            if timestamp.tzinfo is None:
+                if source_type == "naver_forum":
+                    timestamp = timestamp.replace(tzinfo=ZoneInfo("Asia/Seoul"))
+                elif source_type in {"aastocks_commentary", "etnet_commentary"}:
+                    timestamp = timestamp.replace(tzinfo=ZoneInfo("Asia/Hong_Kong"))
+                else:
+                    timestamp = timestamp.replace(tzinfo=timezone.utc)
+            timestamp = timestamp.astimezone(timezone.utc)
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+        text = item.get("own_text") or item.get("text") or item.get("content") or item.get("message") or item.get("title") or ""
+        text = str(text).strip()
+        if not text:
+            return None
+
+        reactions = item.get("reactions", 0)
+        if isinstance(reactions, dict):
+            reactions = sum(int(v or 0) for v in reactions.values() if isinstance(v, (int, float, str)) and str(v).isdigit())
+        elif isinstance(reactions, list):
+            reactions = sum(int(r.get("count", 0) or 0) for r in reactions if isinstance(r, dict))
+        likes = item.get("likes", item.get("like_count", item.get("upvotes", reactions or 0)))
+        post_id = item.get("post_id") or item.get("id") or item.get("thread_id") or item.get("messageId")
+        if not post_id:
+            digest = hashlib.sha256(f"{source_name}|{timestamp.isoformat()}|{text}".encode("utf-8")).hexdigest()[:20]
+            post_id = digest
+
+        return {
+            "post_id": f"{source_type or source_name}:{post_id}",
+            "ticker": ticker,
+            "exchange": exchange,
+            "source": source_name,
+            "sentiment_kind": {
+                "aastocks_commentary": "public news",
+                "etnet_commentary": "analyst commentary",
+            }.get(source_type, "social post"),
+            "timestamp_utc": timestamp.isoformat(),
+            "text": text,
+            "url": item.get("thread_url") or item.get("url"),
+            "likes": cls._to_int(likes),
+            "reposts": cls._to_int(item.get("reposts", item.get("forwards", 0))),
+            "views": cls._to_int(item.get("views", item.get("view_count", 0))),
+            "author_followers": cls._to_int(item.get("author_followers", item.get("userFollowers", 0))),
+            "author_name": str(item.get("author") or item.get("sender") or ""),
+        }
+
+    @staticmethod
+    def _to_int(value: Any) -> int:
+        if isinstance(value, (int, float)):
+            return max(0, int(value))
+        try:
+            digits = "".join(ch for ch in str(value) if ch.isdigit())
+            return max(0, int(digits)) if digits else 0
+        except (TypeError, ValueError):
+            return 0
+
+    @staticmethod
+    def _run_field(run: Any, camel_name: str, snake_name: str) -> Any:
+        """Support mapping-based and current typed-model Apify client responses."""
+        if isinstance(run, dict):
+            return run.get(camel_name, run.get(snake_name))
+        return getattr(run, snake_name, getattr(run, camel_name, None))

@@ -7,7 +7,6 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingRegressor
-from sklearn.linear_model import Ridge
 
 
 class SentimentPricePredictor:
@@ -25,12 +24,15 @@ class SentimentPricePredictor:
             "return_1h",
             "volatility_5h",
             "rsi_14",
+            "macd_histogram",
             "volume_ratio",
+            "volume_delta_ratio",
             "dist_to_support",
             "dist_to_resistance",
             "social_mentions",
             "sentiment_mean",
             "sentiment_weighted",
+            "sentiment_dispersion",
             "bull_bear_ratio",
             "social_volume_spike",
             "news_sentiment",

@@ -11,6 +11,8 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch, Rectangle
 
 
 class ChartGenerator:
@@ -29,24 +31,42 @@ class ChartGenerator:
         df: pd.DataFrame,
         support: float,
         resistance: float,
-        predicted_n1_price: float,
+        predicted_n1_price: Optional[float],
         predicted_dir: str,
     ) -> Path:
         """
         Creates a 2-row multi-panel chart:
-        - Top panel: Price trend with Support (green dashed) and Resistance (red dashed) lines + n+1 forecast.
+        - Top panel: OHLC candlesticks with Support/Resistance lines and an optional n+1 forecast.
         - Bottom panel: Hourly social sentiment polarity histogram.
         """
         fig, (ax_price, ax_sent) = plt.subplots(
-            2, 1, figsize=(7.5, 3.8), dpi=200, gridspec_kw={"height_ratios": [2.8, 1.2]}
+            2, 1, figsize=(7.5, 1.65), dpi=200, gridspec_kw={"height_ratios": [2.3, 0.7]}
         )
 
         dates = df.index.to_pydatetime()
-        close = df["Close"].values
+        date_nums = mdates.date2num(dates)
+        opens = df["Open"].to_numpy(dtype=float)
+        highs = df["High"].to_numpy(dtype=float)
+        lows = df["Low"].to_numpy(dtype=float)
+        closes = df["Close"].to_numpy(dtype=float)
+        spacing = float(np.median(np.diff(date_nums))) if len(date_nums) > 1 else 1.0 / 24.0
+        candle_width = max(spacing * 0.62, 0.001)
+        price_span = max(float(np.max(highs) - np.min(lows)), abs(float(closes[-1])) * 1e-6)
+        minimum_body = price_span * 0.002
 
-        # 1. Price Line
-        ax_price.plot(dates, close, color="#1f2937", linewidth=1.5, label=f"{ticker} Close")
-        ax_price.fill_between(dates, close, alpha=0.08, color="#2563eb")
+        # 1. Candlesticks: wick shows the high/low; body shows open/close.
+        for x, open_price, high, low, close in zip(date_nums, opens, highs, lows, closes):
+            color = "#16a34a" if close >= open_price else "#dc2626"
+            ax_price.vlines(x, low, high, color=color, linewidth=0.45, zorder=2)
+            body_bottom = min(open_price, close)
+            body_height = abs(close - open_price)
+            if body_height < minimum_body:
+                body_height = minimum_body
+                body_bottom = max(low, min(body_bottom - minimum_body / 2.0, high - minimum_body))
+            ax_price.add_patch(Rectangle(
+                (x - candle_width / 2.0, body_bottom), candle_width, body_height,
+                facecolor=color, edgecolor=color, linewidth=0.35, zorder=3,
+            ))
 
         # 2. Support & Resistance Lines
         ax_price.axhline(
@@ -59,24 +79,39 @@ class ChartGenerator:
         # 3. Forecast Target Marker
         last_date = dates[-1]
         next_date = last_date + pd.Timedelta(hours=1)
-        ax_price.scatter(
-            [next_date],
-            [predicted_n1_price],
-            color="#2563eb" if predicted_dir == "UP" else "#d97706",
-            s=60,
-            zorder=5,
-            label=f"n+1 Target: {predicted_n1_price:.2f} ({predicted_dir})",
-        )
+        if predicted_n1_price is not None and np.isfinite(predicted_n1_price):
+            ax_price.scatter(
+                [next_date],
+                [predicted_n1_price],
+                color="#2563eb" if predicted_dir == "UP" else "#d97706",
+                s=60,
+                zorder=5,
+                label=f"n+1 Target: {predicted_n1_price:.2f} ({predicted_dir})",
+            )
+        else:
+            ax_price.text(
+                0.99, 0.03, "Forecast withheld: insufficient validated history",
+                transform=ax_price.transAxes, ha="right", va="bottom", fontsize=6,
+                color="#92400e",
+            )
 
         ax_price.set_title(
-            f"{asset_name} ({ticker}) — Price, S/R Levels & Sentiment",
-            fontsize=10,
+            f"{asset_name} ({ticker}) - Price, S/R Levels & Sentiment",
+            fontsize=7,
             fontweight="bold",
-            pad=6,
+            pad=2,
         )
-        ax_price.set_ylabel("Price", fontsize=8)
-        ax_price.legend(loc="upper left", fontsize=7, framealpha=0.85)
-        ax_price.tick_params(axis="both", labelsize=7)
+        ax_price.set_ylabel("Price", fontsize=5)
+        ax_price.legend(
+            handles=[
+                Patch(facecolor="#16a34a", edgecolor="#16a34a", label="Up candle"),
+                Patch(facecolor="#dc2626", edgecolor="#dc2626", label="Down candle"),
+                Line2D([], [], color="#16a34a", linestyle="--", label=f"Support: {support:.2f}"),
+                Line2D([], [], color="#dc2626", linestyle="--", label=f"Resistance: {resistance:.2f}"),
+            ],
+            loc="upper left", fontsize=4, framealpha=0.85,
+        )
+        ax_price.tick_params(axis="both", labelsize=4)
 
         # 4. Bottom Panel: Sentiment Bars
         if "sentiment_weighted" in df.columns:
@@ -84,9 +119,9 @@ class ChartGenerator:
             colors = ["#16a34a" if s >= 0 else "#dc2626" for s in sent_vals]
             ax_sent.bar(dates, sent_vals, width=0.03, color=colors, alpha=0.85)
         ax_sent.axhline(0, color="#9ca3af", linewidth=0.8, linestyle=":")
-        ax_sent.set_ylabel("Sentiment", fontsize=8)
+        ax_sent.set_ylabel("Sent.", fontsize=5)
         ax_sent.set_ylim(-1.0, 1.0)
-        ax_sent.tick_params(axis="both", labelsize=7)
+        ax_sent.tick_params(axis="both", labelsize=4)
 
         # Date formatting
         ax_sent.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d %Hh"))

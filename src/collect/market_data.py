@@ -39,10 +39,16 @@ class MarketDataCollector:
         Returns:
             pd.DataFrame with UTC DatetimeIndex and columns: Open, High, Low, Close, Volume
         """
-        cache_file = self.cache_dir / f"prices_{ticker.replace('.', '_')}_{interval}.parquet"
-        csv_file = self.cache_dir / f"prices_{ticker.replace('.', '_')}_{interval}.csv"
+        cache_file = self.cache_dir / f"prices_live_v1_{ticker.replace('.', '_')}_{interval}.parquet"
+        csv_file = self.cache_dir / f"prices_live_v1_{ticker.replace('.', '_')}_{interval}.csv"
 
-        if not force_refresh and (cache_file.exists() or csv_file.exists()):
+        cache_exists = cache_file.exists() or csv_file.exists()
+        cache_is_fresh = False
+        if cache_exists:
+            cache_path = cache_file if cache_file.exists() else csv_file
+            cache_is_fresh = (datetime.now(timezone.utc).timestamp() - cache_path.stat().st_mtime) < 20 * 60
+
+        if not force_refresh and cache_is_fresh:
             try:
                 if cache_file.exists():
                     df = pd.read_parquet(cache_file)
@@ -55,7 +61,7 @@ class MarketDataCollector:
 
         logger.info(f"Downloading {lookback_days}d of {interval} data for {ticker} via yfinance...")
         end_dt = datetime.now(timezone.utc)
-        start_dt = end_dt - timedelta(days=lookback_days + 3) # Buffer for weekend non-trading days
+        start_dt = end_dt - timedelta(days=lookback_days + 3)  # Buffer for weekends and holidays
 
         ticker_obj = yf.Ticker(ticker)
         df = ticker_obj.history(start=start_dt, end=end_dt, interval=interval)
@@ -68,9 +74,21 @@ class MarketDataCollector:
         if df.empty:
             raise ValueError(f"No market data returned for ticker {ticker}")
 
+        # Keep only the requested observation window after the calendar buffer.
+        if df.index.tz is None:
+            df.index = df.index.tz_localize("UTC")
+        else:
+            df.index = df.index.tz_convert("UTC")
+        df = df.loc[df.index >= end_dt - timedelta(days=lookback_days)]
+        if df.empty:
+            raise ValueError(f"No {interval} market bars inside the requested {lookback_days}-day window for {ticker}")
+
         # Keep standard columns
         cols = [c for c in ["Open", "High", "Low", "Close", "Volume"] if c in df.columns]
         df = df[cols].copy()
+        if "Close" not in df.columns:
+            raise ValueError(f"Market data for {ticker} has no Close column")
+        df = df.dropna(subset=["Close"]).loc[lambda bars: bars["Close"] > 0]
 
         # Ensure index is timezone-aware UTC
         if df.index.tz is None:
@@ -80,6 +98,7 @@ class MarketDataCollector:
 
         df.index.name = "timestamp_utc"
         df.sort_index(inplace=True)
+        df = df[~df.index.duplicated(keep="last")]
 
         # Cache to disk
         try:

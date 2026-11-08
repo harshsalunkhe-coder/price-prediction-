@@ -5,11 +5,9 @@ Computes engagement-weighted sentiment metrics per post and aggregates by price 
 """
 
 from typing import Any, Dict, List, Optional, Tuple
-import json
-import logging
 import math
+import logging
 import os
-import re
 
 logger = logging.getLogger(__name__)
 
@@ -17,19 +15,11 @@ logger = logging.getLogger(__name__)
 class SentimentScorer:
     """Extracts sentiment polarity [-1.0, +1.0] and weights by audience engagement."""
 
-    def __init__(self, api_key: Optional[str] = None):
-        self.api_key = api_key or os.getenv("GEMINI_API_KEY")
-        self.use_llm = bool(self.api_key and not self.api_key.startswith("your_"))
-        if self.use_llm:
-            try:
-                import google.generativeai as genai
-                genai.configure(api_key=self.api_key)
-                self.model = genai.GenerativeModel("gemini-2.5-flash")
-                logger.info("Initialized Gemini 2.5 Flash for LLM sentiment extraction.")
-            except Exception as e:
-                logger.warning(f"Could not configure Gemini LLM: {e}. Using native multilingual classifier.")
-                self.use_llm = False
-
+    def __init__(self, provider: Optional[str] = None, model: Optional[str] = None):
+        self.provider = (provider or os.getenv("SENTIMENT_PROVIDER", "gemini")).strip().lower()
+        self.model = model or os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        self.classifier = None
+        self.last_status = "ready"
         # Domain Lexicons for Asian financial markets
         self._hk_bullish = [
             "升到核爆", "撈底", "大戶掃貨", "破頂", "買入", "睇好", "淨流入", "黃金交叉", 
@@ -58,6 +48,18 @@ class SentimentScorer:
             "sell", "miss estimates", "loss", "plunge", "decline", "selloff"
         ]
 
+        if self.provider == "gemini":
+            api_key = os.getenv("GEMINI_API_KEY")
+            if api_key and not api_key.startswith("add-your-") and not api_key.startswith("your_"):
+                from src.sentiment.gemini_classifier import GeminiSentimentClassifier
+
+                self.classifier = GeminiSentimentClassifier(api_key=api_key, model=self.model)
+            else:
+                self.last_status = "missing_credentials"
+                logger.warning("SENTIMENT_PROVIDER=gemini but GEMINI_API_KEY is missing")
+        elif self.provider != "lexicon":
+            raise ValueError("SENTIMENT_PROVIDER must be 'gemini' or 'lexicon'")
+
     def calculate_engagement_weight(
         self, views: int = 0, likes: int = 0, reposts: int = 0, followers: int = 0
     ) -> float:
@@ -74,7 +76,7 @@ class SentimentScorer:
         return float(round(math.log10(1.0 + raw_score), 4))
 
     def score_text_native(self, text: str) -> float:
-        """Native multilingual financial lexicon scorer with negation and intensity handling."""
+        """Simple, transparent multilingual keyword baseline."""
         if not text:
             return 0.0
 
@@ -120,38 +122,105 @@ class SentimentScorer:
         return float(round(max(-1.0, min(1.0, normalized)), 3))
 
     def score_post(self, post: Dict[str, Any]) -> Dict[str, Any]:
-        """Calculates polarity and engagement weight for a single social post."""
-        text = post.get("text", "")
-        # If simulated ground truth polarity was assigned, blend it with native scorer
-        gt_polarity = post.get("ground_truth_polarity")
-        if gt_polarity is not None:
-            polarity = float(gt_polarity)
-        else:
-            polarity = self.score_text_native(text)
-
-        weight = self.calculate_engagement_weight(
-            views=post.get("views", 0),
-            likes=post.get("likes", 0),
-            reposts=post.get("reposts", 0),
-            followers=post.get("author_followers", 0),
-        )
-
-        res = dict(post)
-        res["sentiment_score"] = polarity
-        res["engagement_weight"] = weight
-        res["weighted_sentiment"] = round(polarity * weight, 4)
-        return res
+        """Score one post through the configured structured scorer."""
+        return self.score_records([post], [], ticker=post.get("ticker", ""))[0][0]
 
     def score_news(self, article: Dict[str, Any]) -> Dict[str, Any]:
-        """Calculates sentiment polarity for a news article."""
-        combined_text = f"{article.get('title', '')} {article.get('text', '')}"
-        polarity = self.score_text_native(combined_text)
+        """Score one news item through the configured structured scorer."""
+        return self.score_records([], [article], ticker=article.get("ticker", ""))[1][0]
 
-        # Baseline news weight (institutional articles carry significant weight)
-        weight = 3.5
+    def score_records(
+        self,
+        social_posts: List[Dict[str, Any]],
+        news_articles: List[Dict[str, Any]],
+        ticker: str = "",
+        asset_name: str = "",
+        exchange: str = "",
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Score posts and news together to reduce Gemini requests per ticker."""
+        context = f"exchange={exchange}; asset={asset_name}; ticker={ticker}"
+        input_records: List[Dict[str, str]] = []
+        social_ids: List[str] = []
+        news_ids: List[str] = []
+        for index, post in enumerate(social_posts):
+            item_id = f"social:{index}:{post.get('post_id', '')}"
+            social_ids.append(item_id)
+            input_records.append({
+                "item_id": item_id,
+                "kind": str(post.get("sentiment_kind") or "social post"),
+                "text": str(post.get("text", "")),
+            })
+        for index, article in enumerate(news_articles):
+            item_id = f"news:{index}:{article.get('article_id', '')}"
+            news_ids.append(item_id)
+            input_records.append({
+                "item_id": item_id,
+                "kind": "news article",
+                "text": f"{article.get('title', '')}\n{article.get('text', '')}",
+            })
 
-        res = dict(article)
-        res["sentiment_score"] = polarity
-        res["engagement_weight"] = weight
-        res["weighted_sentiment"] = round(polarity * weight, 4)
-        return res
+        try:
+            if self.provider == "gemini":
+                if self.classifier is None:
+                    raise RuntimeError("GEMINI_API_KEY is required when SENTIMENT_PROVIDER=gemini")
+                labels = self.classifier.classify_records(input_records, context)
+            else:
+                labels = {
+                    item["item_id"]: self._local_label(item["item_id"], item["text"])
+                    for item in input_records
+                }
+            for label in labels.values():
+                label.setdefault("provider", self.provider)
+            self.last_status = "complete"
+        except Exception:
+            self.last_status = "failed"
+            raise
+
+        scored_posts = [
+            self._apply_label(post, labels[item_id], base_weight=self.calculate_engagement_weight(
+                views=post.get("views", 0),
+                likes=post.get("likes", 0),
+                reposts=post.get("reposts", 0),
+                followers=post.get("author_followers", 0),
+            ))
+            for post, item_id in zip(social_posts, social_ids)
+        ]
+        scored_news = [
+            self._apply_label(article, labels[item_id], base_weight=3.5)
+            for article, item_id in zip(news_articles, news_ids)
+        ]
+        return scored_posts, scored_news
+
+    def _local_label(self, item_id: str, text: str) -> Dict[str, Any]:
+        polarity = self.score_text_native(text)
+        return {
+            "item_id": item_id,
+            "polarity": polarity,
+            "confidence": 0.7 if polarity else 0.35,
+            "relevance": 1.0,
+            "is_spam": False,
+            "rationale": "Transparent multilingual keyword baseline.",
+        }
+
+    @staticmethod
+    def _apply_label(record: Dict[str, Any], label: Dict[str, Any], base_weight: float) -> Dict[str, Any]:
+        polarity = max(-1.0, min(1.0, float(label.get("polarity", 0.0))))
+        confidence = max(0.0, min(1.0, float(label.get("confidence", 0.0))))
+        relevance = max(0.0, min(1.0, float(label.get("relevance", 0.0))))
+        is_spam = bool(label.get("is_spam", False))
+        if is_spam:
+            polarity = 0.0
+        effective_weight = base_weight * confidence * relevance * (0.0 if is_spam else 1.0)
+        result = dict(record)
+        result.update({
+            "sentiment_score": polarity,
+            "sentiment_confidence": confidence,
+            "relevance_score": relevance,
+            "is_spam": is_spam,
+            "sentiment_rationale": str(label.get("rationale", "")),
+            "scoring_provider": str(label.get("provider", "configured")),
+            "engagement_weight": base_weight,
+            "sentiment_weight": round(effective_weight, 6),
+            "weighted_sentiment": round(polarity * effective_weight, 6),
+        })
+        return result

@@ -7,13 +7,16 @@ import pandas as pd
 import pytest
 
 from src.process.align import DataAligner
+from src.collect.apify_collector import ApifySocialCollector
 from src.sentiment.scorer import SentimentScorer
+from src.sentiment.gemini_classifier import GeminiSentimentClassifier, SentimentLabel
 from src.features.levels import SupportResistanceExtractor
+from src.report.summary_image import SummaryImageBuilder
 
 
 def test_multilingual_sentiment_scoring():
     """Verifies that native Cantonese, Korean, and English financial slang are accurately scored."""
-    scorer = SentimentScorer()
+    scorer = SentimentScorer(provider="lexicon")
 
     # Cantonese / HK slang
     hk_bull = "0700 業績超預期，升到核爆，大戶掃貨！"
@@ -33,7 +36,7 @@ def test_multilingual_sentiment_scoring():
 
 def test_engagement_weighting():
     """Verifies logarithmic audience scaling."""
-    scorer = SentimentScorer()
+    scorer = SentimentScorer(provider="lexicon")
 
     low_wt = scorer.calculate_engagement_weight(views=10, likes=0, reposts=0, followers=0)
     high_wt = scorer.calculate_engagement_weight(views=50000, likes=1200, reposts=400, followers=25000)
@@ -66,6 +69,105 @@ def test_anti_leakage_utc_alignment():
 
     # Strict anti-leakage assertion: post cannot be assigned to 09:00 or 10:00 bar
     assert assigned_bar >= post_time
+
+    after_last_bar = base_time + timedelta(hours=6)
+    assert aligner.align_social_to_bars(price_df, [{
+        "post_id": "future_post",
+        "timestamp_utc": after_last_bar.isoformat(),
+        "text": "This post is later than every available price bar.",
+    }]) == []
+
+
+def test_gemini_batch_cache_preserves_current_item_id(tmp_path, monkeypatch):
+    """Reuses identical content labels without returning a stale record ID."""
+    classifier = GeminiSentimentClassifier(
+        api_key="local-test-key",
+        cache_path=str(tmp_path / "gemini_cache.json"),
+    )
+    calls = []
+
+    def fake_request(batch, context):
+        calls.append(batch)
+        return [
+            SentimentLabel(
+                item_id=item["item_id"],
+                polarity=0.6,
+                confidence=0.8,
+                relevance=1.0,
+                is_spam=False,
+                rationale="Positive market outlook.",
+            )
+            for item in batch
+        ]
+
+    monkeypatch.setattr(classifier, "_request_batch", fake_request)
+    first = classifier.classify_records(
+        [{"item_id": "post-a", "kind": "social post", "text": "same content"}], "HKEX"
+    )
+    second = classifier.classify_records(
+        [{"item_id": "post-b", "kind": "social post", "text": "same content"}], "HKEX"
+    )
+
+    assert len(calls) == 1
+    assert first["post-a"]["item_id"] == "post-a"
+    assert second["post-b"]["item_id"] == "post-b"
+
+
+def test_naver_public_post_normalization_uses_kst_without_author_data():
+    item = {
+        "id": "public-post-1",
+        "writtenAt": "2026-11-06T15:30:00",
+        "title": "실적 호조로 반등 기대",
+        "contentSwReplaced": "<p>삼성전자 상승 전망</p>",
+        "viewCount": 120,
+        "recommendCount": 8,
+        "writer": {"nickname": "not-collected"},
+    }
+    mapped = ApifySocialCollector._map_naver_item(item, "005930.KS")
+    post = ApifySocialCollector._normalize_item(
+        mapped, "005930.KS", "KRX", "Naver Finance Stock Discussion", "naver_forum"
+    )
+
+    assert post is not None
+    assert post["timestamp_utc"] == "2026-11-06T06:30:00+00:00"
+    assert "삼성전자 상승 전망" in post["text"]
+    assert post["author_name"] == ""
+    assert post["views"] == 120
+    assert post["likes"] == 8
+
+
+@pytest.mark.parametrize(
+    ("source_type", "raw_date", "expected_utc"),
+    [
+        ("aastocks_commentary", "2026/11/06 16:53", "2026-11-06T08:53:00+00:00"),
+        ("etnet_commentary", "06/11/2026 09:05", "2026-11-06T01:05:00+00:00"),
+    ],
+)
+def test_hong_kong_commentary_normalization_uses_hkt(source_type, raw_date, expected_utc):
+    mapped = {
+        "id": "hk-commentary-1",
+        "date": raw_date,
+        "title": "Public market commentary",
+        "text": "Commentary on the listed company",
+        "url": "https://example.test/article",
+    }
+
+    item = ApifySocialCollector._normalize_item(
+        mapped, "0700.HK", "HKEX", source_type, source_type
+    )
+
+    assert item is not None
+    assert item["timestamp_utc"] == expected_utc
+    assert item["sentiment_kind"] in {"public news", "analyst commentary"}
+
+
+def test_summary_image_handles_missing_exchange_rows(tmp_path):
+    output = tmp_path / "summary.png"
+    built = SummaryImageBuilder(str(output)).build_summary_image([], [], {})
+
+    assert built == output
+    assert output.exists()
+    assert output.stat().st_size > 0
 
 
 def test_support_resistance_boundaries():
