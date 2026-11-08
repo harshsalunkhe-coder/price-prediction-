@@ -1,0 +1,42 @@
+[
+  {
+    "id": "exa_0005HK_04",
+    "ticker": "0005.HK",
+    "title": "Commercial Real Estate Exposure in Asia Draws Mixed Analyst Sentiment",
+    "url": "https://finance.yahoo.com/news/0005.hk-update-4",
+    "timestamp_utc": "2026-10-30T15:25:54.069652+00:00",
+    "summary": "Provisions remain manageable but require continued risk monitoring.",
+    "score": 0.35,
+    "expected_polarity": -0.25
+  },
+  {
+    "id": "exa_0005HK_02",
+    "ticker": "0005.HK",
+    "title": "Commercial Real Estate Exposure in Asia Draws Mixed Analyst Sentiment",
+    "url": "https://finance.yahoo.com/news/0005.hk-update-2",
+    "timestamp_utc": "2026-10-31T01:08:46.069652+00:00",
+    "summary": "Provisions remain manageable but require continued risk monitoring.",
+    "score": 0.35,
+    "expected_polarity": -0.25
+  },
+  {
+    "id": "exa_0005HK_03",
+    "ticker": "0005.HK",
+    "title": "HSBC Announces Additional Share Buyback Following Strong Net Interest Income",
+    "url": "https://finance.yahoo.com/news/0005.hk-update-3",
+    "timestamp_utc": "2026-11-04T20:27:04.069652+00:00",
+    "summary": "Higher-for-longer interest rate trajectory underpins banking net margins.",
+    "score": 0.8,
+    "expected_polarity": 0.7
+  },
+  {
+    "id": "exa_0005HK_01",
+    "ticker": "0005.HK",
+    "title": "HSBC Announces Additional Share Buyback Following Strong Net Interest Income",
+    "url": "https://finance.yahoo.com/news/0005.hk-update-1",
+    "timestamp_utc": "2026-11-07T10:31:09.069652+00:00",
+    "summary": "Higher-for-longer interest rate trajectory underpins banking net margins.",
+    "score": 0.8,
+    "expected_polarity": 0.7
+  }
+]

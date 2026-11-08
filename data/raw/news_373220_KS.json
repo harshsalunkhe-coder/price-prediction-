@@ -1,0 +1,42 @@
+[
+  {
+    "id": "exa_373220KS_03",
+    "ticker": "373220.KS",
+    "title": "LG Energy Solution Deepens Strategic Automotive Battery Partnerships in North America",
+    "url": "https://finance.yahoo.com/news/373220.ks-update-3",
+    "timestamp_utc": "2026-11-01T01:12:06.547673+00:00",
+    "summary": "Inflation Reduction Act credits and joint venture production ramp-up support outlook.",
+    "score": 0.85,
+    "expected_polarity": 0.75
+  },
+  {
+    "id": "exa_373220KS_02",
+    "ticker": "373220.KS",
+    "title": "Global EV Demand Slowdown Softens Near-Term Battery Cell Shipments",
+    "url": "https://finance.yahoo.com/news/373220.ks-update-2",
+    "timestamp_utc": "2026-11-03T12:24:12.547673+00:00",
+    "summary": "Automaker production pauses lead to temporary inventory adjustments.",
+    "score": 0.6,
+    "expected_polarity": -0.5
+  },
+  {
+    "id": "exa_373220KS_01",
+    "ticker": "373220.KS",
+    "title": "LG Energy Solution Deepens Strategic Automotive Battery Partnerships in North America",
+    "url": "https://finance.yahoo.com/news/373220.ks-update-1",
+    "timestamp_utc": "2026-11-06T03:16:43.547673+00:00",
+    "summary": "Inflation Reduction Act credits and joint venture production ramp-up support outlook.",
+    "score": 0.85,
+    "expected_polarity": 0.75
+  },
+  {
+    "id": "exa_373220KS_04",
+    "ticker": "373220.KS",
+    "title": "Global EV Demand Slowdown Softens Near-Term Battery Cell Shipments",
+    "url": "https://finance.yahoo.com/news/373220.ks-update-4",
+    "timestamp_utc": "2026-11-07T08:00:24.547673+00:00",
+    "summary": "Automaker production pauses lead to temporary inventory adjustments.",
+    "score": 0.6,
+    "expected_polarity": -0.5
+  }
+]

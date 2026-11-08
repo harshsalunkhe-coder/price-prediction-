@@ -1,0 +1,42 @@
+[
+  {
+    "id": "exa_1211HK_01",
+    "ticker": "1211.HK",
+    "title": "BYD Achieves Record Monthly EV Deliveries on Overseas Export Momentum",
+    "url": "https://finance.yahoo.com/news/1211.hk-update-1",
+    "timestamp_utc": "2026-11-02T01:51:13.558114+00:00",
+    "summary": "Surging hybrid and electric vehicle exports outperform traditional automakers.",
+    "score": 0.95,
+    "expected_polarity": 0.85
+  },
+  {
+    "id": "exa_1211HK_03",
+    "ticker": "1211.HK",
+    "title": "BYD Achieves Record Monthly EV Deliveries on Overseas Export Momentum",
+    "url": "https://finance.yahoo.com/news/1211.hk-update-3",
+    "timestamp_utc": "2026-11-04T03:48:42.558114+00:00",
+    "summary": "Surging hybrid and electric vehicle exports outperform traditional automakers.",
+    "score": 0.95,
+    "expected_polarity": 0.85
+  },
+  {
+    "id": "exa_1211HK_02",
+    "ticker": "1211.HK",
+    "title": "Price Competition in Domestic EV Segment Tests Carmaker Profitability",
+    "url": "https://finance.yahoo.com/news/1211.hk-update-2",
+    "timestamp_utc": "2026-11-04T18:59:41.558114+00:00",
+    "summary": "Industry-wide price adjustments highlight margin compression concerns.",
+    "score": 0.45,
+    "expected_polarity": -0.35
+  },
+  {
+    "id": "exa_1211HK_04",
+    "ticker": "1211.HK",
+    "title": "Price Competition in Domestic EV Segment Tests Carmaker Profitability",
+    "url": "https://finance.yahoo.com/news/1211.hk-update-4",
+    "timestamp_utc": "2026-11-05T08:16:10.558114+00:00",
+    "summary": "Industry-wide price adjustments highlight margin compression concerns.",
+    "score": 0.45,
+    "expected_polarity": -0.35
+  }
+]

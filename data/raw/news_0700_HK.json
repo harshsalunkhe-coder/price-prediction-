@@ -1,0 +1,62 @@
+[
+  {
+    "id": "exa_0700HK_04",
+    "ticker": "0700.HK",
+    "title": "Tencent Reports Robust Gaming & Cloud Growth in Latest Quarterly Update",
+    "url": "https://finance.yahoo.com/news/0700.hk-update-4",
+    "timestamp_utc": "2026-10-30T00:06:28.639631+00:00",
+    "summary": "Institutional analysts raise price targets following gaming revenue acceleration.",
+    "score": 0.85,
+    "expected_polarity": 0.75
+  },
+  {
+    "id": "exa_0700HK_01",
+    "ticker": "0700.HK",
+    "title": "Tencent Reports Robust Gaming & Cloud Growth in Latest Quarterly Update",
+    "url": "https://finance.yahoo.com/news/0700.hk-update-1",
+    "timestamp_utc": "2026-10-31T13:22:01.639631+00:00",
+    "summary": "Institutional analysts raise price targets following gaming revenue acceleration.",
+    "score": 0.85,
+    "expected_polarity": 0.75
+  },
+  {
+    "id": "exa_0700HK_03",
+    "ticker": "0700.HK",
+    "title": "Regulatory Oversight in Digital Platforms Remains Under Market Scrutiny",
+    "url": "https://finance.yahoo.com/news/0700.hk-update-3",
+    "timestamp_utc": "2026-11-01T00:42:47.639631+00:00",
+    "summary": "Traders assess macro headwinds and capital allocation priorities.",
+    "score": 0.3,
+    "expected_polarity": -0.2
+  },
+  {
+    "id": "exa_0700HK_06",
+    "ticker": "0700.HK",
+    "title": "Regulatory Oversight in Digital Platforms Remains Under Market Scrutiny",
+    "url": "https://finance.yahoo.com/news/0700.hk-update-6",
+    "timestamp_utc": "2026-11-03T13:00:29.639631+00:00",
+    "summary": "Traders assess macro headwinds and capital allocation priorities.",
+    "score": 0.3,
+    "expected_polarity": -0.2
+  },
+  {
+    "id": "exa_0700HK_02",
+    "ticker": "0700.HK",
+    "title": "AI Investments Drive Operational Efficiencies Across Tencent Cloud Ecosystem",
+    "url": "https://finance.yahoo.com/news/0700.hk-update-2",
+    "timestamp_utc": "2026-11-04T19:48:37.639631+00:00",
+    "summary": "Strategic positioning in enterprise generative AI products yields higher gross margins.",
+    "score": 0.75,
+    "expected_polarity": 0.65
+  },
+  {
+    "id": "exa_0700HK_05",
+    "ticker": "0700.HK",
+    "title": "AI Investments Drive Operational Efficiencies Across Tencent Cloud Ecosystem",
+    "url": "https://finance.yahoo.com/news/0700.hk-update-5",
+    "timestamp_utc": "2026-11-05T13:09:16.639631+00:00",
+    "summary": "Strategic positioning in enterprise generative AI products yields higher gross margins.",
+    "score": 0.75,
+    "expected_polarity": 0.65
+  }
+]

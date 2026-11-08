@@ -1,0 +1,42 @@
+[
+  {
+    "id": "exa_005930KS_04",
+    "ticker": "005930.KS",
+    "title": "Foundry Business Faces Ongoing Yield Challenges Amid Stiff Competition",
+    "url": "https://finance.yahoo.com/news/005930.ks-update-4",
+    "timestamp_utc": "2026-11-04T19:57:31.101826+00:00",
+    "summary": "Non-memory division faces slower-than-expected client expansion.",
+    "score": 0.5,
+    "expected_polarity": -0.4
+  },
+  {
+    "id": "exa_005930KS_03",
+    "ticker": "005930.KS",
+    "title": "Samsung Electronics Prepares Next-Gen HBM3E Qualification for Global AI Giants",
+    "url": "https://finance.yahoo.com/news/005930.ks-update-3",
+    "timestamp_utc": "2026-11-05T19:35:35.101826+00:00",
+    "summary": "Memory chip turnaround accelerates with enterprise AI server demand.",
+    "score": 0.95,
+    "expected_polarity": 0.85
+  },
+  {
+    "id": "exa_005930KS_02",
+    "ticker": "005930.KS",
+    "title": "Foundry Business Faces Ongoing Yield Challenges Amid Stiff Competition",
+    "url": "https://finance.yahoo.com/news/005930.ks-update-2",
+    "timestamp_utc": "2026-11-06T00:13:48.101826+00:00",
+    "summary": "Non-memory division faces slower-than-expected client expansion.",
+    "score": 0.5,
+    "expected_polarity": -0.4
+  },
+  {
+    "id": "exa_005930KS_01",
+    "ticker": "005930.KS",
+    "title": "Samsung Electronics Prepares Next-Gen HBM3E Qualification for Global AI Giants",
+    "url": "https://finance.yahoo.com/news/005930.ks-update-1",
+    "timestamp_utc": "2026-11-07T08:05:48.101826+00:00",
+    "summary": "Memory chip turnaround accelerates with enterprise AI server demand.",
+    "score": 0.95,
+    "expected_polarity": 0.85
+  }
+]

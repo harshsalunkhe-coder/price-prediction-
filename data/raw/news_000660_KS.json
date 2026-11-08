@@ -1,0 +1,42 @@
+[
+  {
+    "id": "exa_000660KS_01",
+    "ticker": "000660.KS",
+    "title": "SK Hynix Expands High-Bandwidth Memory Capacity to Meet AI Server Boom",
+    "url": "https://finance.yahoo.com/news/000660.ks-update-1",
+    "timestamp_utc": "2026-10-31T11:59:54.664145+00:00",
+    "summary": "Record operational profitability recorded on market-leading HBM delivery.",
+    "score": 1.0,
+    "expected_polarity": 0.9
+  },
+  {
+    "id": "exa_000660KS_02",
+    "ticker": "000660.KS",
+    "title": "Semiconductor Capital Expenditures Projected to Rise in FY2026",
+    "url": "https://finance.yahoo.com/news/000660.ks-update-2",
+    "timestamp_utc": "2026-11-03T01:10:48.664145+00:00",
+    "summary": "Capacity expansion reflects strong structural visibility in memory chips.",
+    "score": 0.6,
+    "expected_polarity": 0.5
+  },
+  {
+    "id": "exa_000660KS_04",
+    "ticker": "000660.KS",
+    "title": "Semiconductor Capital Expenditures Projected to Rise in FY2026",
+    "url": "https://finance.yahoo.com/news/000660.ks-update-4",
+    "timestamp_utc": "2026-11-03T01:29:19.664145+00:00",
+    "summary": "Capacity expansion reflects strong structural visibility in memory chips.",
+    "score": 0.6,
+    "expected_polarity": 0.5
+  },
+  {
+    "id": "exa_000660KS_03",
+    "ticker": "000660.KS",
+    "title": "SK Hynix Expands High-Bandwidth Memory Capacity to Meet AI Server Boom",
+    "url": "https://finance.yahoo.com/news/000660.ks-update-3",
+    "timestamp_utc": "2026-11-05T21:15:16.664145+00:00",
+    "summary": "Record operational profitability recorded on market-leading HBM delivery.",
+    "score": 1.0,
+    "expected_polarity": 0.9
+  }
+]

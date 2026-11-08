@@ -1,0 +1,90 @@
+# Multi-Asset Sentiment & Price Prediction Configuration
+# Hang Seng (HKEX) & South Korea (KRX)
+
+settings:
+  lookback_days: 10
+  bar_interval: "1h" # 1-hour intraday resolution to provide ~55-65 bars per ticker
+  cache_dir: "data"
+  output_dir: "outputs"
+  risk_free_rate: 0.03
+  random_seed: 42
+
+exchanges:
+  HKEX:
+    name: "Hong Kong Stock Exchange (Hang Seng)"
+    timezone: "Asia/Hong_Kong" # UTC+8
+    currency: "HKD"
+    social_sources:
+      - name: "LIHKG / Futu Community"
+        type: "forum"
+      - name: "Telegram HK Finance"
+        type: "telegram"
+    tickers:
+      - symbol: "0700.HK"
+        name: "Tencent Holdings"
+        chinese_name: "騰訊控股"
+        keywords: ["0700", "00700", "Tencent", "騰訊", "企鵝"]
+        telegram_tags: ["#0700", "#Tencent", "#騰訊"]
+      - symbol: "9988.HK"
+        name: "Alibaba Group"
+        chinese_name: "阿里巴巴"
+        keywords: ["9988", "09988", "Alibaba", "阿里", "阿里巴巴"]
+        telegram_tags: ["#9988", "#Alibaba", "#阿里"]
+      - symbol: "3690.HK"
+        name: "Meituan"
+        chinese_name: "美團"
+        keywords: ["3690", "03690", "Meituan", "美團"]
+        telegram_tags: ["#3690", "#Meituan", "#美團"]
+      - symbol: "1211.HK"
+        name: "BYD Company"
+        chinese_name: "比亞迪股份"
+        keywords: ["1211", "01211", "BYD", "比亞迪"]
+        telegram_tags: ["#1211", "#BYD", "#比亞迪"]
+      - symbol: "0005.HK"
+        name: "HSBC Holdings"
+        chinese_name: "滙豐控股"
+        keywords: ["0005", "00005", "HSBC", "滙豐", "大笨象"]
+        telegram_tags: ["#0005", "#HSBC", "#滙豐"]
+
+  KRX:
+    name: "Korea Exchange (KOSPI)"
+    timezone: "Asia/Seoul" # UTC+9
+    currency: "KRW"
+    social_sources:
+      - name: "Naver Finance Stock Discussion (종목토론실)"
+        type: "naver_forum"
+      - name: "Telegram KR Trading"
+        type: "telegram"
+    tickers:
+      - symbol: "005930.KS"
+        name: "Samsung Electronics"
+        korean_name: "삼성전자"
+        keywords: ["005930", "삼성전자", "삼전", "Samsung Electronics"]
+        telegram_tags: ["#005930", "#삼성전자", "#삼전"]
+      - symbol: "000660.KS"
+        name: "SK Hynix"
+        korean_name: "SK하이닉스"
+        keywords: ["000660", "SK하이닉스", "하닉", "SK Hynix"]
+        telegram_tags: ["#000660", "#SK하이닉스", "#하닉"]
+      - symbol: "035420.KS"
+        name: "NAVER Corp"
+        korean_name: "NAVER"
+        keywords: ["035420", "NAVER", "네이버"]
+        telegram_tags: ["#035420", "#네이버"]
+      - symbol: "035720.KS"
+        name: "Kakao Corp"
+        korean_name: "카카오"
+        keywords: ["035720", "카카오", "Kakao"]
+        telegram_tags: ["#035720", "#카카오"]
+      - symbol: "373220.KS"
+        name: "LG Energy Solution"
+        korean_name: "LG에너지솔루션"
+        keywords: ["373220", "LG에너지솔루션", "엔솔", "LG Energy Solution"]
+        telegram_tags: ["#373220", "#LG에너지솔루션", "#엔솔"]
+
+# Model Hyperparameters
+model:
+  target: "forward_return" # r_{t+1} = ln(P_{t+1} / P_t)
+  test_size_ratio: 0.25 # 25% out-of-sample walk-forward test
+  baseline_models: ["naive_persistence", "sma_5"]
+  eval_metrics: ["mae", "rmse", "directional_accuracy", "sharpe_ratio"]

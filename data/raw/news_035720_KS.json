@@ -1,0 +1,42 @@
+[
+  {
+    "id": "exa_035720KS_04",
+    "ticker": "035720.KS",
+    "title": "Corporate Governance Overhaul Remains Focus for Korean Regulatory Authorities",
+    "url": "https://finance.yahoo.com/news/035720.ks-update-4",
+    "timestamp_utc": "2026-10-29T09:35:52.212817+00:00",
+    "summary": "Compliance measures implemented across operating subsidiaries.",
+    "score": 0.4,
+    "expected_polarity": -0.3
+  },
+  {
+    "id": "exa_035720KS_02",
+    "ticker": "035720.KS",
+    "title": "Corporate Governance Overhaul Remains Focus for Korean Regulatory Authorities",
+    "url": "https://finance.yahoo.com/news/035720.ks-update-2",
+    "timestamp_utc": "2026-10-31T12:22:52.212817+00:00",
+    "summary": "Compliance measures implemented across operating subsidiaries.",
+    "score": 0.4,
+    "expected_polarity": -0.3
+  },
+  {
+    "id": "exa_035720KS_03",
+    "ticker": "035720.KS",
+    "title": "Kakao Consolidates Core Messenger Monetization and Business Messaging",
+    "url": "https://finance.yahoo.com/news/035720.ks-update-3",
+    "timestamp_utc": "2026-11-05T12:52:44.212817+00:00",
+    "summary": "Ad revenue recovery and restructuring support operating margin improvement.",
+    "score": 0.65,
+    "expected_polarity": 0.55
+  },
+  {
+    "id": "exa_035720KS_01",
+    "ticker": "035720.KS",
+    "title": "Kakao Consolidates Core Messenger Monetization and Business Messaging",
+    "url": "https://finance.yahoo.com/news/035720.ks-update-1",
+    "timestamp_utc": "2026-11-06T18:17:12.212817+00:00",
+    "summary": "Ad revenue recovery and restructuring support operating margin improvement.",
+    "score": 0.65,
+    "expected_polarity": 0.55
+  }
+]

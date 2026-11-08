@@ -1,0 +1,62 @@
+[
+  {
+    "id": "exa_9988HK_02",
+    "ticker": "9988.HK",
+    "title": "Intense Domestic E-commerce Competition Weighs on Retail Margins",
+    "url": "https://finance.yahoo.com/news/9988.hk-update-2",
+    "timestamp_utc": "2026-10-30T21:52:31.492340+00:00",
+    "summary": "Margin pressures continue as market share battles intensify with rivals.",
+    "score": 0.55,
+    "expected_polarity": -0.45
+  },
+  {
+    "id": "exa_9988HK_06",
+    "ticker": "9988.HK",
+    "title": "Alibaba Buyback Program Accelerates, Returning Capital to Shareholders",
+    "url": "https://finance.yahoo.com/news/9988.hk-update-6",
+    "timestamp_utc": "2026-11-02T22:57:36.492340+00:00",
+    "summary": "Disciplined share repurchases provide strong valuation support.",
+    "score": 0.65,
+    "expected_polarity": 0.55
+  },
+  {
+    "id": "exa_9988HK_03",
+    "ticker": "9988.HK",
+    "title": "Alibaba Buyback Program Accelerates, Returning Capital to Shareholders",
+    "url": "https://finance.yahoo.com/news/9988.hk-update-3",
+    "timestamp_utc": "2026-11-03T08:01:16.492340+00:00",
+    "summary": "Disciplined share repurchases provide strong valuation support.",
+    "score": 0.65,
+    "expected_polarity": 0.55
+  },
+  {
+    "id": "exa_9988HK_05",
+    "ticker": "9988.HK",
+    "title": "Intense Domestic E-commerce Competition Weighs on Retail Margins",
+    "url": "https://finance.yahoo.com/news/9988.hk-update-5",
+    "timestamp_utc": "2026-11-03T22:30:07.492340+00:00",
+    "summary": "Margin pressures continue as market share battles intensify with rivals.",
+    "score": 0.55,
+    "expected_polarity": -0.45
+  },
+  {
+    "id": "exa_9988HK_01",
+    "ticker": "9988.HK",
+    "title": "Alibaba Cloud Rebounds as Enterprise AI Adoption Expands Across E-Commerce",
+    "url": "https://finance.yahoo.com/news/9988.hk-update-1",
+    "timestamp_utc": "2026-11-06T01:37:52.492340+00:00",
+    "summary": "Restructuring efforts show initial signs of operational leverage.",
+    "score": 0.8,
+    "expected_polarity": 0.7
+  },
+  {
+    "id": "exa_9988HK_04",
+    "ticker": "9988.HK",
+    "title": "Alibaba Cloud Rebounds as Enterprise AI Adoption Expands Across E-Commerce",
+    "url": "https://finance.yahoo.com/news/9988.hk-update-4",
+    "timestamp_utc": "2026-11-06T12:59:30.492340+00:00",
+    "summary": "Restructuring efforts show initial signs of operational leverage.",
+    "score": 0.8,
+    "expected_polarity": 0.7
+  }
+]

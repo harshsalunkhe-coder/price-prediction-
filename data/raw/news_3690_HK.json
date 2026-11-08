@@ -1,0 +1,42 @@
+[
+  {
+    "id": "exa_3690HK_01",
+    "ticker": "3690.HK",
+    "title": "Meituan Expands Overseas Delivery Footprint While Solidifying Local Dominance",
+    "url": "https://finance.yahoo.com/news/3690.hk-update-1",
+    "timestamp_utc": "2026-10-28T18:40:12.629543+00:00",
+    "summary": "Expansion initiatives show resilient order volume and unit economics.",
+    "score": 0.7,
+    "expected_polarity": 0.6
+  },
+  {
+    "id": "exa_3690HK_02",
+    "ticker": "3690.HK",
+    "title": "Incentive Subsidies in Food Delivery Drive Topline but Squeeze Operating Margin",
+    "url": "https://finance.yahoo.com/news/3690.hk-update-2",
+    "timestamp_utc": "2026-11-05T13:06:10.629543+00:00",
+    "summary": "Brokerages update price targets citing elevated promotional spending.",
+    "score": 0.4,
+    "expected_polarity": -0.3
+  },
+  {
+    "id": "exa_3690HK_04",
+    "ticker": "3690.HK",
+    "title": "Incentive Subsidies in Food Delivery Drive Topline but Squeeze Operating Margin",
+    "url": "https://finance.yahoo.com/news/3690.hk-update-4",
+    "timestamp_utc": "2026-11-07T00:46:41.629543+00:00",
+    "summary": "Brokerages update price targets citing elevated promotional spending.",
+    "score": 0.4,
+    "expected_polarity": -0.3
+  },
+  {
+    "id": "exa_3690HK_03",
+    "ticker": "3690.HK",
+    "title": "Meituan Expands Overseas Delivery Footprint While Solidifying Local Dominance",
+    "url": "https://finance.yahoo.com/news/3690.hk-update-3",
+    "timestamp_utc": "2026-11-07T15:58:54.629543+00:00",
+    "summary": "Expansion initiatives show resilient order volume and unit economics.",
+    "score": 0.7,
+    "expected_polarity": 0.6
+  }
+]

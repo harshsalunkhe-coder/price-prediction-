@@ -1,0 +1,42 @@
+[
+  {
+    "id": "exa_035420KS_02",
+    "ticker": "035420.KS",
+    "title": "Commerce Division Growth Normalizes Post-Pandemic Highs",
+    "url": "https://finance.yahoo.com/news/035420.ks-update-2",
+    "timestamp_utc": "2026-10-31T00:58:16.761385+00:00",
+    "summary": "Growth rates stabilize around long-term sector averages.",
+    "score": 0.25,
+    "expected_polarity": -0.15
+  },
+  {
+    "id": "exa_035420KS_04",
+    "ticker": "035420.KS",
+    "title": "Commerce Division Growth Normalizes Post-Pandemic Highs",
+    "url": "https://finance.yahoo.com/news/035420.ks-update-4",
+    "timestamp_utc": "2026-11-06T14:46:11.761385+00:00",
+    "summary": "Growth rates stabilize around long-term sector averages.",
+    "score": 0.25,
+    "expected_polarity": -0.15
+  },
+  {
+    "id": "exa_035420KS_03",
+    "ticker": "035420.KS",
+    "title": "NAVER AI Search Monetization Shows Encouraging Early Engagement Metrics",
+    "url": "https://finance.yahoo.com/news/035420.ks-update-3",
+    "timestamp_utc": "2026-11-06T18:14:24.761385+00:00",
+    "summary": "Advertising revenue stabilizes as interactive search features gain traction.",
+    "score": 0.75,
+    "expected_polarity": 0.65
+  },
+  {
+    "id": "exa_035420KS_01",
+    "ticker": "035420.KS",
+    "title": "NAVER AI Search Monetization Shows Encouraging Early Engagement Metrics",
+    "url": "https://finance.yahoo.com/news/035420.ks-update-1",
+    "timestamp_utc": "2026-11-06T20:46:35.761385+00:00",
+    "summary": "Advertising revenue stabilizes as interactive search features gain traction.",
+    "score": 0.75,
+    "expected_polarity": 0.65
+  }
+]
